@@ -1,0 +1,53 @@
+# Public template only. Copy to .env and set your own credentials locally.
+# Never commit .env or real API keys. Database password must also be set for Docker.
+
+POSTGRES_HOST=localhost
+POSTGRES_PORT=5433
+POSTGRES_DB=quarry
+POSTGRES_USER=quarry
+POSTGRES_PASSWORD=replace-with-your-local-database-password
+POOL_MIN_SIZE=4
+POOL_MAX_SIZE=20
+
+REDIS_HOST=localhost
+REDIS_PORT=6380
+REDIS_DB=0
+
+LLM_BASE_URL=https://dashscope.aliyuncs.com/compatible-mode/v1
+LLM_API_KEY=replace-with-your-own-api-key
+MODEL_EMBED=text-embedding-v4
+EMBED_DIM=1024
+# fake allows local environment checks without a model API; use api for real search.
+EMBED_BACKEND=fake
+
+# noop disables remote reranking. Set api plus URL/model to enable it.
+RERANK_BACKEND=noop
+RERANK_MODEL=qwen3-rerank
+RERANK_URL=https://dashscope.aliyuncs.com/api/v1/services/rerank/text-rerank/text-rerank
+RERANK_API_KEY=
+RERANK_CANDIDATES=30
+RERANK_TIMEOUT_S=3
+
+CONTEXT_MAX_CHARS=6000
+NEIGHBOR_RADIUS=1
+
+# Empty per-task API keys reuse LLM_API_KEY.
+FACT_MODEL=qwen-flash
+FACT_BASE_URL=https://dashscope.aliyuncs.com/compatible-mode/v1
+FACT_API_KEY=
+FACT_CONCURRENCY=4
+FACT_TIMEOUT_S=30
+FACT_TTL_DAYS=90
+
+JUDGE_MODEL=qwen-plus
+JUDGE_BASE_URL=https://dashscope.aliyuncs.com/compatible-mode/v1
+JUDGE_API_KEY=
+JUDGE_TIMEOUT_S=60
+EVAL_TOP_K=5
+
+API_REQUEST_TIMEOUT_S=5
+API_MAX_TOP_K=20
+API_LOG_QUERIES=true
+APP_ENV=development
+LOG_LEVEL=INFO
+DEFAULT_TOP_K=8

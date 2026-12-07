@@ -108,7 +108,16 @@
 - [uv](https://docs.astral.sh/uv/)
 - 一把阿里云百炼 API Key（没有也能跑通环境搭建，见下）
 
-### 1. 装依赖
+### 1. 获取代码并装依赖
+
+```bash
+git clone https://github.com/LeeJeaa/search-RAG.git
+cd search-RAG
+```
+
+仓库仅分发核心代码、必要资源、SDK、测试和配置模板，不包含本地语料、官方事实 CSV、评测数据、实验结果、索引快照、日志、依赖环境或独立模拟展示站。解析 Demo 和离线测试不需要这些数据；真实检索、事实导入与评测需自行准备相应数据。
+
+根目录采用 `.gitignore` 白名单；新增顶层模块或文件需要显式加入白名单。真实 `.env*` 文件不纳入版本管理，公开配置使用 `config.example`。
 
 ```powershell
 uv sync --extra parse --extra dev
@@ -119,15 +128,15 @@ uv sync --extra parse --extra dev
 ### 2. 起容器
 
 ```powershell
-Copy-Item .env.example .env
-# 打开 .env，把 LLM_API_KEY 换成你自己的
+Copy-Item config.example .env
+# 打开 .env，设置 POSTGRES_PASSWORD；真实检索还需设置 LLM_API_KEY 和 EMBED_BACKEND=api
 docker compose up -d
 docker compose ps        # 两个容器都要是 (healthy)
 ```
 
 ```bash
 # macOS / Linux
-cp .env.example .env
+cp config.example .env
 docker compose up -d
 docker compose ps
 ```
@@ -139,7 +148,7 @@ uv run alembic upgrade head
 uv run python verify_env.py
 ```
 
-`verify_env.py` 五项全是 ✅ 才算环境打通。没有 API Key 时，把 `.env` 里的 `EMBED_BACKEND` 改成 `fake` 可以跑通这一步，但检索结果没有语义意义，正式使用前要改回 `api`。
+`verify_env.py` 五项全是 ✅ 才算环境打通。公开模板默认 `EMBED_BACKEND=fake`，无需模型 API Key 即可验证环境，但检索结果没有语义意义。真实检索前请填入自己的 `LLM_API_KEY` 并改为 `EMBED_BACKEND=api`。
 
 ### 4. 灌语料
 
@@ -357,9 +366,9 @@ prompt_block = render_for_prompt(result)   # 直接放进上游自己的提示�
 
 ```text
 quarry-rag/
-├── docker-compose.yml / Dockerfile / docker/init-db.sql
+├── docker-compose.yml / docker/init-db.sql
 ├── pyproject.toml / uv.lock / alembic.ini
-├── .env.example                 # 复制成 .env 再填 key
+├── config.example               # 公开占位模板，复制成 .env 再填自己的凭据
 ├── verify_env.py                # 环境自检
 ├── migrations/                  # Alembic，DDL 写在同名 .sql 里
 ├── quarry/
@@ -410,14 +419,23 @@ uv run alembic downgrade -1      # 回退一步
 
 ## 测试
 
+不需要数据库、Redis、语料或模型接口的测试：
+
 ```powershell
-uv run pytest tests/ -v
+uv run --no-sync pytest tests/test_demo.py tests/unit tests/contract -q
 ```
 
-三组测试，一共 26 条：
+完整测试还包含需要数据库和已入库集合的红线测试，请先准备独立的测试环境：
+
+```powershell
+uv run --no-sync pytest tests/ -v
+```
+
+测试分组：
 
 | 目录 | 内容 | 要不要连库 |
 |---|---|---|
+| `tests/test_demo.py` | 独立解析、页面、检索接口模拟与环境隔离 | 否 |
 | `tests/unit/` | 事实层遮蔽、评测指标、接口契约与客户端重试 | 否 |
 | `tests/contract/` | 任何 `Retriever` 实现都要满足的行为 | 否 |
 | `tests/redlines/` | 11 条权限与行为红线 | 是 |
@@ -451,14 +469,17 @@ uv run python -m quarry.scripts.render_report --base baseline --new full
 
 ## 部署
 
+当前仓库的 Docker Compose 仅提供 PostgreSQL 与 Redis，没有 API 服务镜像或 Dockerfile。应用在宿主机运行：
+
 ```powershell
-docker compose build api
-docker compose run --rm api uv run --no-sync alembic upgrade head
-docker compose up -d api
-docker compose ps
+docker compose up -d
+uv run --no-sync alembic upgrade head
+uv run --no-sync uvicorn quarry.api.app:app --host 127.0.0.1 --port 8100
 ```
 
-⚠️ 容器里的 `localhost` 是容器自己。给容器单独准备一份环境变量文件，把地址改成 compose 的服务名、端口改成容器内部端口：
+以上命令用于本机启动；生产部署需另行配置进程管理、反向代理及访问控制。
+
+若自行将应用容器化，容器里的 `localhost` 是容器自己。给应用容器单独准备一份环境变量文件，把地址改成 compose 的服务名、端口改成容器内部端口：
 
 ```ini
 POSTGRES_HOST=postgres
@@ -469,7 +490,7 @@ REDIS_PORT=6379
 
 **迁移不要放进容器的启动命令里**，多个实例同时启动会一起去跑。单独执行一次即可。
 
-上线前的几项检查：迁移到最新、`.env` 里没有占位值、`APP_ENV=production`、每个上游一把独立 key 且集合白名单最小化、`/healthz` 返回 200、26 条测试全绿、回归闸门跑过一次、查询日志定了保留期、做过一次备份。
+上线前的几项检查：迁移到最新、`.env` 里没有占位值、`APP_ENV=production`、每个上游一把独立 key 且集合白名单最小化、`/healthz` 返回 200、离线测试与数据库红线测试通过、回归闸门跑过一次、查询日志定了保留期、做过一次备份。
 
 ---
 
@@ -507,7 +528,6 @@ REDIS_PORT=6379
 
 ## 许可与语料
 
-代码部分请按仓库根目录的 LICENSE 文件为准。
+当前仓库尚未附带 LICENSE，代码的使用与再分发授权需由作者明确；上传 GitHub 本身不等于授予开源许可。
 
-语料不随代码分发：`corpus/` 下的内容由抓取脚本从中文维基导游获取（CC BY-SA，署名和相同方式共享是强制要求，来源链接与许可证记在 `corpus/_manifest/` 里，并随文档写进 `documents.meta`）。企业制度与内部笔记是手写的演示文件。`official/` 下的官方数据是演示值，不是真实票价，使用前请自行核实。#   s e a r c h - R A G  
- 
+语料不随代码分发：`corpus/` 下的内容由抓取脚本从中文维基导游获取（CC BY-SA，署名和相同方式共享是强制要求，来源链接与许可证记在 `corpus/_manifest/` 里，并随文档写进 `documents.meta`）。企业制度与内部笔记是手写的演示文件。`official/` 下的官方数据是演示值，不是真实票价，使用前请自行核实。
